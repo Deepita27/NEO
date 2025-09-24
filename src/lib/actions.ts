@@ -1,7 +1,6 @@
 'use server';
 
 import { doc, setDoc } from 'firebase/firestore';
-import { generateStepByStepSolution } from '@/ai/flows/generate-step-by-step-solution';
 import { preprocessOcrText } from '@/ai/flows/preprocess-ocr-text';
 import { answerRewindQuestion } from '@/ai/flows/answer-rewind-question';
 import { db } from '@/lib/firebase';
