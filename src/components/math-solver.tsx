@@ -2,17 +2,11 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { onSnapshot, doc } from 'firebase/firestore';
-import { Camera, CameraOff, History, Lightbulb, Loader2, ScanLine, Send } from 'lucide-react';
+import { Camera, CameraOff, History, Lightbulb, Loader2, ScanLine } from 'lucide-react';
 import { useEffect, useState, useTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -24,22 +18,12 @@ import {
 } from '@/components/ui/card';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import {
-  getProblemFromImageAction,
-  handleRewindAction,
-  solveProblemAction,
-} from '@/lib/actions';
+import { handleRewindAction } from '@/lib/actions';
 import { db } from '@/lib/firebase';
-import type { RewindResult, Solution } from '@/lib/types';
+import type { RewindResult } from '@/lib/types';
 import { Label } from '@/components/ui/label';
-
-const manualFormSchema = z.object({
-  problem: z.string().min(1, { message: 'Please enter a math problem.' }),
-});
 
 const rewindFormSchema = z.object({
   query: z.string().min(1, { message: 'Please enter a rewind query.' }),
@@ -47,22 +31,12 @@ const rewindFormSchema = z.object({
 
 export default function MathSolver() {
   const { toast } = useToast();
-  const [solution, setSolution] = useState<Solution | null>(null);
   const [rewindResult, setRewindResult] = useState<RewindResult | null>(null);
-  const [currentProblem, setCurrentProblem] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(false);
   const [isRewindLoading, setIsRewindLoading] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<'on' | 'off'>('off');
   const [isCameraActionPending, startCameraAction] = useTransition();
   const [detectedObjects, setDetectedObjects] = useState<string[]>([]);
   const [rewindAnswer, setRewindAnswer] = useState<string | null>(null);
-
-  const manualForm = useForm<z.infer<typeof manualFormSchema>>({
-    resolver: zodResolver(manualFormSchema),
-    defaultValues: {
-      problem: '',
-    },
-  });
 
   const rewindForm = useForm<z.infer<typeof rewindFormSchema>>({
     resolver: zodResolver(rewindFormSchema),
@@ -72,22 +46,7 @@ export default function MathSolver() {
   });
 
   useEffect(() => {
-    const customQueriesDoc = doc(db, 'assistant', 'customQueries');
     const rewindResultsDoc = doc(db, 'assistant', 'rewindResults');
-
-    const unsubCustomQueries = onSnapshot(customQueriesDoc, (doc) => {
-      const data = doc.data();
-      if (data && data.answer) {
-        setSolution({
-          steps: data.steps || [],
-          answer: data.answer,
-        });
-        if (data.question) {
-          setCurrentProblem(data.question);
-        }
-        setIsLoading(false);
-      }
-    });
 
     const unsubRewindResults = onSnapshot(rewindResultsDoc, (doc) => {
       const data = doc.data() as RewindResult;
@@ -101,7 +60,6 @@ export default function MathSolver() {
     });
 
     return () => {
-      unsubCustomQueries();
       unsubRewindResults();
     };
   }, []);
@@ -140,16 +98,13 @@ export default function MathSolver() {
     });
   };
 
-  const handleSolve = async (problem: string) => {
-    if (!problem) return;
-    setIsLoading(true);
-    setSolution(null);
+  async function onDetectedSubmit() {
+    setIsRewindLoading(true);
     setRewindResult(null);
     setRewindAnswer(null);
     setDetectedObjects([]);
-    setCurrentProblem(problem);
 
-    const { error } = await solveProblemAction(problem);
+    const { data, error } = await handleRewindAction('Solve detected math problem');
 
     if (error) {
       toast({
@@ -157,40 +112,13 @@ export default function MathSolver() {
         title: 'Error',
         description: error,
       });
-      setIsLoading(false);
+      setIsRewindLoading(false);
     }
-  };
-
-  async function onManualSubmit(values: z.infer<typeof manualFormSchema>) {
-    await handleSolve(values.problem);
-    manualForm.reset();
-  }
-
-  async function onDetectedSubmit() {
-    setIsLoading(true);
-    setSolution(null);
-    setRewindResult(null);
-    setRewindAnswer(null);
-    setDetectedObjects([]);
-    setCurrentProblem('Detecting problem from camera...');
-
-    const { data: problem, error: problemError } = await getProblemFromImageAction();
-    if (problemError || !problem) {
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: problemError || 'Could not detect problem from image.',
-      });
-      setCurrentProblem('');
-      setIsLoading(false);
-      return;
-    }
-    await handleSolve(problem);
+    // The rest is handled by the onSnapshot listener
   }
 
   async function onRewindSubmit(values: z.infer<typeof rewindFormSchema>) {
     setIsRewindLoading(true);
-    setSolution(null);
     setRewindResult(null);
     setRewindAnswer(null);
 
@@ -220,7 +148,7 @@ export default function MathSolver() {
         <Card>
           <CardHeader>
             <CardTitle>Controls</CardTitle>
-            <CardDescription>Manage camera or input a problem manually.</CardDescription>
+            <CardDescription>Manage camera or ask a question.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="flex items-center justify-between">
@@ -266,42 +194,12 @@ export default function MathSolver() {
             </div>
             <Button
               onClick={onDetectedSubmit}
-              disabled={cameraStatus === 'off' || isLoading}
+              disabled={cameraStatus === 'off' || isRewindLoading}
               className="w-full"
             >
               <ScanLine className="mr-2" />
               Solve Detected Question
             </Button>
-            <div className="relative">
-              <Separator />
-              <span className="absolute left-1/2 -translate-x-1/2 -top-3 bg-card px-2 text-sm text-muted-foreground">
-                OR
-              </span>
-            </div>
-            <Form {...manualForm}>
-              <form onSubmit={manualForm.handleSubmit(onManualSubmit)} className="space-y-4">
-                <FormField
-                  control={manualForm.control}
-                  name="problem"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Manual Input</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          placeholder="Type your math problem here, e.g., 2x + 5 = 13"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <Button type="submit" disabled={isLoading} className="w-full">
-                  {isLoading ? <Loader2 className="mr-2 animate-spin" /> : <Send className="mr-2" />}
-                  Solve Manually
-                </Button>
-              </form>
-            </Form>
           </CardContent>
         </Card>
         <Card>
@@ -349,7 +247,7 @@ export default function MathSolver() {
             <CardDescription>The AI-generated results will appear below.</CardDescription>
           </CardHeader>
           <CardContent>
-            {(isLoading || isRewindLoading) && (
+            {isRewindLoading && (
               <div className="space-y-6">
                 <Skeleton className="h-8 w-3/4" />
                 <div className="space-y-2">
@@ -360,53 +258,11 @@ export default function MathSolver() {
               </div>
             )}
 
-            {!isLoading && !isRewindLoading && !solution && !rewindResult && !rewindAnswer && (
+            {!isRewindLoading && !rewindResult && !rewindAnswer && (
               <div className="flex flex-col items-center justify-center text-center p-8 border-2 border-dashed rounded-lg h-full">
                 <Lightbulb className="h-12 w-12 text-muted-foreground mb-4" />
                 <h3 className="text-lg font-semibold">Ready to Solve</h3>
-                <p className="text-muted-foreground">Use the controls to get started.</p>
-              </div>
-            )}
-
-            {!isLoading && solution && (
-              <div className="space-y-6">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Question</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-lg font-mono bg-muted p-4 rounded-md">{currentProblem}</p>
-                  </CardContent>
-                </Card>
-
-                {solution.steps && solution.steps.length > 0 && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Step-by-step Solution</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <Accordion type="single" collapsible defaultValue="item-0">
-                        {solution.steps.map((step, index) => (
-                          <AccordionItem value={`item-${index}`} key={index}>
-                            <AccordionTrigger>Step {index + 1}</AccordionTrigger>
-                            <AccordionContent className="text-base">{step}</AccordionContent>
-                          </AccordionItem>
-                        ))}
-                      </Accordion>
-                    </CardContent>
-                  </Card>
-                )}
-
-                <Card className="bg-accent/10 border-accent">
-                  <CardHeader>
-                    <CardTitle className="text-accent-foreground">Final Answer</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-2xl font-bold font-mono text-accent-foreground p-4 bg-accent/20 rounded-md">
-                      {solution.answer}
-                    </p>
-                  </CardContent>
-                </Card>
+                <p className="text-muted-foreground">Turn on the camera and ask a question.</p>
               </div>
             )}
 
