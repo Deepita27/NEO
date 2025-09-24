@@ -1,15 +1,8 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  Camera,
-  CameraOff,
-  Lightbulb,
-  Loader2,
-  ScanLine,
-  Send,
-} from 'lucide-react';
-import { useState } from 'react';
+import { Camera, CameraOff, Lightbulb, Loader2, ScanLine, Send } from 'lucide-react';
+import { useState, useTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -34,14 +27,12 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { solveProblemAction } from '@/lib/actions';
+import { getProblemFromImageAction, solveProblemAction } from '@/lib/actions';
 import type { Solution } from '@/lib/types';
 
 const formSchema = z.object({
   problem: z.string().min(1, { message: 'Please enter a math problem.' }),
 });
-
-const DETECTED_PROBLEM_EXAMPLE = '∫ x^2 dx';
 
 export default function MathSolver() {
   const { toast } = useToast();
@@ -49,6 +40,7 @@ export default function MathSolver() {
   const [currentProblem, setCurrentProblem] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<'on' | 'off'>('off');
+  const [isCameraActionPending, startCameraAction] = useTransition();
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -56,6 +48,46 @@ export default function MathSolver() {
       problem: '',
     },
   });
+
+  const getPiUrl = (path: string) => {
+    const ip = process.env.NEXT_PUBLIC_RASPBERRY_PI_IP;
+    if (!ip) {
+      toast({
+        variant: 'destructive',
+        title: 'Configuration Error',
+        description:
+          'Raspberry Pi IP address is not configured. Please set NEXT_PUBLIC_RASPBERRY_PI_IP in your .env file.',
+      });
+      return null;
+    }
+    return `http://${ip}:8000/${path}`;
+  };
+
+  const handleCameraControl = async (action: 'on' | 'off') => {
+    startCameraAction(async () => {
+      const url = getPiUrl(`camera/${action}`);
+      if (!url) return;
+
+      try {
+        const response = await fetch(url, { method: 'POST' });
+        if (!response.ok) {
+          throw new Error(`Failed to turn camera ${action}`);
+        }
+        setCameraStatus(action);
+        toast({
+          title: 'Success',
+          description: `Camera turned ${action}.`,
+        });
+      } catch (error) {
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description:
+            error instanceof Error ? error.message : 'An unknown error occurred.',
+        });
+      }
+    });
+  };
 
   const handleSolve = async (problem: string) => {
     if (!problem) return;
@@ -83,7 +115,22 @@ export default function MathSolver() {
   }
 
   async function onDetectedSubmit() {
-    await handleSolve(DETECTED_PROBLEM_EXAMPLE);
+    setIsLoading(true);
+    setSolution(null);
+    setCurrentProblem('Detecting problem from camera...');
+
+    const { data: problem, error: problemError } = await getProblemFromImageAction();
+    if (problemError || !problem) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: problemError || 'Could not detect problem from image.',
+      });
+      setCurrentProblem('');
+      setIsLoading(false);
+      return;
+    }
+    await handleSolve(problem);
   }
 
   return (
@@ -113,17 +160,27 @@ export default function MathSolver() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setCameraStatus('on')}
+                  onClick={() => handleCameraControl('on')}
+                  disabled={isCameraActionPending}
                 >
-                  <Camera className="mr-2" />
+                  {isCameraActionPending && cameraStatus === 'off' ? (
+                    <Loader2 className="mr-2 animate-spin" />
+                  ) : (
+                    <Camera className="mr-2" />
+                  )}
                   Turn On
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setCameraStatus('off')}
+                  onClick={() => handleCameraControl('off')}
+                  disabled={isCameraActionPending}
                 >
-                  <CameraOff className="mr-2" />
+                  {isCameraActionPending && cameraStatus === 'on' ? (
+                    <Loader2 className="mr-2 animate-spin" />
+                  ) : (
+                    <CameraOff className="mr-2" />
+                  )}
                   Turn Off
                 </Button>
               </div>
@@ -164,7 +221,11 @@ export default function MathSolver() {
                   )}
                 />
                 <Button type="submit" disabled={isLoading} className="w-full">
-                  <Send className="mr-2" />
+                  {isLoading ? (
+                    <Loader2 className="mr-2 animate-spin" />
+                  ) : (
+                    <Send className="mr-2" />
+                  )}
                   Solve Manually
                 </Button>
               </form>
