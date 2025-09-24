@@ -35,6 +35,7 @@ import {
 } from '@/lib/actions';
 import { db } from '@/lib/firebase';
 import type { RewindResult, Solution } from '@/lib/types';
+import { Label } from '@/components/ui/label';
 
 const manualFormSchema = z.object({
   problem: z.string().min(1, { message: 'Please enter a math problem.' }),
@@ -202,7 +203,7 @@ export default function MathSolver() {
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="flex items-center justify-between">
-              <FormLabel>Camera Status</FormLabel>
+              <Label>Camera Status</Label>
               <div className="flex items-center gap-2">
                 <span
                   className={`h-3 w-3 rounded-full ${
@@ -434,3 +435,5 @@ export default function MathSolver() {
     </div>
   );
 }
+
+    
