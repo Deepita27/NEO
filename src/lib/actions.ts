@@ -3,6 +3,7 @@
 import { doc, setDoc } from 'firebase/firestore';
 import { generateStepByStepSolution } from '@/ai/flows/generate-step-by-step-solution';
 import { preprocessOcrText } from '@/ai/flows/preprocess-ocr-text';
+import { answerRewindQuestion } from '@/ai/flows/answer-rewind-question';
 import { db } from '@/lib/firebase';
 
 export async function solveProblemAction(problem: string): Promise<{ error: string | null }> {
@@ -56,10 +57,30 @@ export async function getProblemFromImageAction(): Promise<{
   }
 }
 
-export async function handleRewindAction(query: string): Promise<{ error: string | null }> {
+export async function handleRewindAction(
+  query: string,
+  detectedObjects: string[]
+): Promise<{ data: { answer: string } | null; error: string | null }> {
+  // If we already have detected objects, this is a follow-up question.
+  if (detectedObjects.length > 0) {
+    try {
+      const { answer } = await answerRewindQuestion({ query, detectedObjects });
+      return { data: { answer }, error: null };
+    } catch (e) {
+      console.error(e);
+      const errorMessage = e instanceof Error ? e.message : 'An unknown error occurred.';
+      return {
+        data: null,
+        error: `Failed to answer rewind question: ${errorMessage}`,
+      };
+    }
+  }
+
+  // Otherwise, it's an initial query to the Pi.
   const ip = process.env.NEXT_PUBLIC_RASPBERRY_PI_IP;
   if (!ip) {
     return {
+      data: null,
       error:
         'Raspberry Pi IP address is not configured. Please set NEXT_PUBLIC_RASPBERRY_PI_IP in your .env file.',
     };
@@ -78,11 +99,12 @@ export async function handleRewindAction(query: string): Promise<{ error: string
 
     // The Pi will process this and upload the results to Firestore `assistant/rewindResults`
     // The frontend will pick up the changes via its onSnapshot listener.
-    return { error: null };
+    return { data: null, error: null };
   } catch (e) {
     console.error(e);
     const errorMessage = e instanceof Error ? e.message : 'An unknown error occurred.';
     return {
+      data: null,
       error: `Failed to handle rewind action: ${errorMessage}`,
     };
   }

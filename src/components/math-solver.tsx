@@ -54,6 +54,8 @@ export default function MathSolver() {
   const [isRewindLoading, setIsRewindLoading] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<'on' | 'off'>('off');
   const [isCameraActionPending, startCameraAction] = useTransition();
+  const [detectedObjects, setDetectedObjects] = useState<string[]>([]);
+  const [rewindAnswer, setRewindAnswer] = useState<string | null>(null);
 
   const manualForm = useForm<z.infer<typeof manualFormSchema>>({
     resolver: zodResolver(manualFormSchema),
@@ -89,6 +91,9 @@ export default function MathSolver() {
       const data = doc.data() as RewindResult;
       if (data) {
         setRewindResult(data);
+        if (data.objects) {
+          setDetectedObjects(data.objects);
+        }
         setIsRewindLoading(false);
       }
     });
@@ -138,6 +143,8 @@ export default function MathSolver() {
     setIsLoading(true);
     setSolution(null);
     setRewindResult(null);
+    setRewindAnswer(null);
+    setDetectedObjects([]);
     setCurrentProblem(problem);
 
     const { error } = await solveProblemAction(problem);
@@ -161,6 +168,8 @@ export default function MathSolver() {
     setIsLoading(true);
     setSolution(null);
     setRewindResult(null);
+    setRewindAnswer(null);
+    setDetectedObjects([]);
     setCurrentProblem('Detecting problem from camera...');
 
     const { data: problem, error: problemError } = await getProblemFromImageAction();
@@ -181,7 +190,10 @@ export default function MathSolver() {
     setIsRewindLoading(true);
     setSolution(null);
     setRewindResult(null);
-    const { error } = await handleRewindAction(values.query);
+    setRewindAnswer(null);
+
+    const { data, error } = await handleRewindAction(values.query, detectedObjects);
+
     if (error) {
       toast({
         variant: 'destructive',
@@ -190,6 +202,13 @@ export default function MathSolver() {
       });
       setIsRewindLoading(false);
     }
+
+    if (data?.answer) {
+      setRewindAnswer(data.answer);
+      // We got a direct answer, so stop loading. The listener will handle the rest.
+      setIsRewindLoading(false);
+    }
+
     rewindForm.reset();
   }
 
@@ -339,7 +358,7 @@ export default function MathSolver() {
               </div>
             )}
 
-            {!isLoading && !isRewindLoading && !solution && !rewindResult && (
+            {!isLoading && !isRewindLoading && !solution && !rewindResult && !rewindAnswer && (
               <div className="flex flex-col items-center justify-center text-center p-8 border-2 border-dashed rounded-lg h-full">
                 <Lightbulb className="h-12 w-12 text-muted-foreground mb-4" />
                 <h3 className="text-lg font-semibold">Ready to Solve</h3>
@@ -389,6 +408,17 @@ export default function MathSolver() {
               </div>
             )}
 
+            {!isRewindLoading && rewindAnswer && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Rewind Answer</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-lg">{rewindAnswer}</p>
+                </CardContent>
+              </Card>
+            )}
+
             {!isRewindLoading && rewindResult && (
               <div className="space-y-6">
                 {rewindResult.objects && rewindResult.objects.length > 0 && (
@@ -435,5 +465,3 @@ export default function MathSolver() {
     </div>
   );
 }
-
-    
