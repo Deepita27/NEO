@@ -82,7 +82,9 @@ export default function MathSolver() {
           steps: data.steps || [],
           answer: data.answer,
         });
-        setCurrentProblem(data.question || currentProblem);
+        if (data.question) {
+          setCurrentProblem(data.question);
+        }
         setIsLoading(false);
       }
     });
@@ -102,7 +104,7 @@ export default function MathSolver() {
       unsubCustomQueries();
       unsubRewindResults();
     };
-  }, [currentProblem]);
+  }, []);
 
   const handleCameraControl = async (action: 'on' | 'off') => {
     startCameraAction(async () => {
