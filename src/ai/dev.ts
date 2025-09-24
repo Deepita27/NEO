@@ -1,1 +1,5 @@
-// Flows will be imported for their side effects in this file.
+import { config } from 'dotenv';
+config();
+
+import '@/ai/flows/generate-step-by-step-solution.ts';
+import '@/ai/flows/preprocess-ocr-text.ts';
